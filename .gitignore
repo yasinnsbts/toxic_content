@@ -1,3 +1,13 @@
 .DS_Store
 .ipynb_checkpoints/
 __pycache__/
+
+# Final project
+/data/
+/artifacts/
+.env
+.env.*
+!.env.example
+.venv/
+.pytest_cache/
+*.pyc
