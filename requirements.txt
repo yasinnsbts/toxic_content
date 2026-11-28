@@ -9,3 +9,6 @@ ipykernel==6.29.5
 nbconvert==7.16.6
 torch==2.8.0
 transformers==4.55.4
+faster-whisper==1.2.1
+ctranslate2==4.6.3
+av==16.0.1
