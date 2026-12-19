@@ -121,6 +121,33 @@ class TestASR(unittest.TestCase):
                 self.path
             )
 
+    @patch("src.asr.decode_audio", return_value=np.ones(16000, dtype=np.float32))
+    def test_multilingual_whisper_language(self, decode):
+        recognizer = SpeechRecognizer(model=self.model, multilingual=True)
+        self.model.transcribe.return_value = (
+            [SimpleNamespace(text="Привет.")],
+            SimpleNamespace(language="ru"),
+        )
+
+        self.assertEqual(recognizer.transcribe(self.path, language="ru")["language"], "ru")
+        self.assertEqual(self.model.transcribe.call_args.kwargs["language"], "ru")
+        self.model.detect_language.assert_not_called()
+
+    @patch("src.asr.decode_audio", return_value=np.ones(16000, dtype=np.float32))
+    def test_auto_language_only_considers_russian_and_english(self, decode):
+        recognizer = SpeechRecognizer(model=self.model, multilingual=True)
+        cases = [
+            ("uk", 0.4, [("uk", 0.4), ("pl", 0.3), ("ru", 0.2), ("en", 0.1)], "ru"),
+            ("pl", 0.4, [("pl", 0.4), ("uk", 0.3), ("en", 0.2), ("ru", 0.1)], "en"),
+        ]
+        self.model.transcribe.return_value = ([SimpleNamespace(text="Test.")], None)
+        for detected, probability, alternatives, expected in cases:
+            with self.subTest(detected=detected):
+                self.model.detect_language.return_value = (detected, probability, alternatives)
+                result = recognizer.transcribe(self.path, language=None)
+                self.assertEqual(result["language"], expected)
+                self.assertEqual(self.model.transcribe.call_args.kwargs["language"], expected)
+
 
 if __name__ == "__main__":
     unittest.main()

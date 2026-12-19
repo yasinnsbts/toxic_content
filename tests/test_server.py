@@ -1,4 +1,5 @@
 import unittest
+from tempfile import TemporaryDirectory
 
 from unittest.mock import Mock, patch
 
@@ -10,6 +11,7 @@ from src.asr import (
 )
 
 from src.server import create_app
+from src.inference import AudioAnalysis
 
 
 class TestServer(unittest.TestCase):
@@ -151,6 +153,45 @@ class TestServer(unittest.TestCase):
             response.status_code,
             422,
         )
+
+    def test_russian_analysis_without_classification_models(self):
+        with TemporaryDirectory() as directory:
+            analysis = AudioAnalysis(None, bundle_dir=directory)
+            analysis.recognizer = Mock()
+            analysis.recognizer.transcribe.side_effect = lambda *args, **kwargs: {
+                "text": "Привет.", "language": "ru",
+            }
+            app = create_app(
+                service_factory=Mock(side_effect=FileNotFoundError),
+                analysis_factory=Mock(return_value=analysis),
+            )
+
+            with TestClient(app) as client:
+                files = {"file": ("voice.ogg", b"audio")}
+                self.assertEqual(client.get("/health").json()["classification"], {"en": False, "ru": False})
+                self.assertEqual(client.post("/classify", files=files).status_code, 503)
+                result = client.post("/transcribe?language=ru", files=files)
+                self.assertEqual(result.json(), {"text": "Привет.", "language": "ru"})
+                result = client.post("/analyze", files=files)
+                self.assertEqual(result.json()["classification_status"], "model_unavailable")
+                self.assertEqual(result.json()["text"], "Привет.")
+                self.assertIsNone(analysis.recognizer.transcribe.call_args.kwargs["language"])
+                self.assertEqual(client.post("/analyze?language=fr", files=files).status_code, 422)
+
+    def test_russian_analysis_returns_all_labels(self):
+        analysis = AudioAnalysis(None)
+        analysis.recognizer = Mock()
+        analysis.recognizer.transcribe.return_value = {"text": "Тест.", "language": "ru"}
+        analysis.russian = Mock()
+        analysis.russian.predict.return_value = ["INSULT", "THREAT"]
+        app = create_app(service_factory=self.factory, analysis_factory=Mock(return_value=analysis))
+
+        with TestClient(app) as client:
+            response = client.post("/analyze?language=ru", files={"file": ("voice.ogg", b"audio")})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["classification_status"], "classified")
+            self.assertEqual(response.json()["labels"], ["INSULT", "THREAT"])
+            analysis.russian.predict.assert_called_once_with("Тест.")
 
 
 if __name__ == "__main__":

@@ -156,4 +156,4 @@ https://github.com/yasinnsbts/toxic_content
 
 Ноутбук с экспериментами:
 
-`notebooks/hatexplain_text_classification.ipynb`
+`notebooks/english/hatexplain_text_classification.ipynb`

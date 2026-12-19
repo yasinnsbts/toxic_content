@@ -75,25 +75,58 @@ class AudioClassifier:
                 self.recognizer.transcribe(audio_path)
             )
 
-            text = preprocess_text(
-                transcription["text"]
+            return self.classify_text(transcription["text"])
+
+    def classify_text(self, text):
+        text = preprocess_text(text)
+        if not text:
+            raise AudioInputError("Empty text after preprocessing")
+
+        label = int(predict(self.model, [text])[0])
+        if label not in (0, 1, 2):
+            raise RuntimeError("Unexpected prediction")
+        return label
+
+
+class AudioAnalysis:
+    def __init__(self, english, *, bundle_dir=None):
+        self.english = english
+        self.bundle_dir = Path(bundle_dir) if bundle_dir is not None else ROOT / "artifacts" / "russian"
+        self.recognizer = SpeechRecognizer(multilingual=True)
+        self.russian = None
+        self.lock = Lock()
+
+    @property
+    def russian_available(self):
+        return self.russian is not None or all(
+            (self.bundle_dir / filename).is_file()
+            for filename in (
+                "model.json", "tfidf.npz", "bilstm.pt",
+                "rubert/config.json", "rubert/model.safetensors", "rubert/tokenizer.json",
             )
+        )
 
-            if not text:
-                raise AudioInputError(
-                    "Empty text after preprocessing"
-                )
+    def transcribe(self, audio_path, language):
+        with self.lock:
+            return self.recognizer.transcribe(audio_path, language=None if language == "auto" else language)
 
-            label = int(
-                predict(
-                    self.model,
-                    [text],
-                )[0]
-            )
+    def analyze(self, audio_path, language):
+        result = self.transcribe(audio_path, language)
+        detected = result["language"]
+        result.update(labels=[], english_label=None, classification_status="model_unavailable")
 
-            if label not in (0, 1, 2):
-                raise RuntimeError(
-                    "Unexpected prediction"
-                )
+        if detected == "en" and self.english is not None:
+            result["english_label"] = self.english.classify_text(result["text"])
+            result["classification_status"] = "classified"
+        elif detected == "ru" and self.russian_available:
+            with self.lock:
+                if self.russian is None:
+                    from src.russian import RussianClassifier
 
-            return label
+                    self.russian = RussianClassifier(self.bundle_dir)
+            result["labels"] = self.russian.predict(result["text"])
+            result["classification_status"] = "classified"
+        elif detected not in ("en", "ru"):
+            result["classification_status"] = "unsupported_language"
+
+        return result

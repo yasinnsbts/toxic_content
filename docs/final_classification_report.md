@@ -240,4 +240,4 @@ DistilBERT показал лучшие результаты на Test,
 https://github.com/yasinnsbts/toxic_content
 
 Итоговый ноутбук:
-notebooks/final_classification.ipynb
+notebooks/english/final_classification.ipynb
